@@ -238,6 +238,19 @@ export function initDb(
   // writes these columns (no dashboard edit, no catalog-sync field).
   applyModelPricing(db);
 
+  // Headless provisioning (e.g. a Railway deploy with no dashboard step):
+  // FREEAPI_UNIFIED_API_KEY pins the unified key, FREEAPI_ENABLE_MCP=1 turns
+  // the /mcp server on. Both are applied on every boot; unset leaves the DB
+  // untouched.
+  const pinnedKey = process.env.FREEAPI_UNIFIED_API_KEY?.trim();
+  if (pinnedKey) {
+    db.prepare("INSERT INTO settings (key, value) VALUES ('unified_api_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(pinnedKey);
+  }
+  if (process.env.FREEAPI_ENABLE_MCP?.trim() === '1') {
+    db.prepare("INSERT INTO settings (key, value) VALUES ('enable_mcp', '1') ON CONFLICT(key) DO UPDATE SET value = '1'").run();
+  }
+
   if (!isEncryptionKeyInitialized()) initEncryptionKey(db);
   // Recorded once; later boots keep the first answer. Read by
   // services/keyless-defaults.ts ('pending' = new install, not yet applied).

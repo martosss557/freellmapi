@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
-import { initDb, setSetting, getUnifiedApiKey } from '../../db/index.js';
+import { initDb, setSetting, getSetting, getUnifiedApiKey } from '../../db/index.js';
 import { mintUrlToken } from '../../services/url-tokens.js';
 
 let app: Express;
@@ -51,5 +51,21 @@ describe('MCP via URL token (/mcp/t/:token)', () => {
     const r = await post(`/mcp/t/${getUnifiedApiKey()}`, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     expect(r.status).toBe(200);
     expect(r.body.result.tools.map((t: any) => t.name)).toContain('clear_cache');
+  });
+});
+
+describe('headless provisioning env vars', () => {
+  it('FREEAPI_UNIFIED_API_KEY and FREEAPI_ENABLE_MCP apply on initDb', () => {
+    process.env.ENCRYPTION_KEY = '0'.repeat(64);
+    process.env.FREEAPI_UNIFIED_API_KEY = 'freellmapi-pinned-test';
+    process.env.FREEAPI_ENABLE_MCP = '1';
+    try {
+      initDb(':memory:');
+      expect(getUnifiedApiKey()).toBe('freellmapi-pinned-test');
+      expect(getSetting('enable_mcp')).toBe('1');
+    } finally {
+      delete process.env.FREEAPI_UNIFIED_API_KEY;
+      delete process.env.FREEAPI_ENABLE_MCP;
+    }
   });
 });
