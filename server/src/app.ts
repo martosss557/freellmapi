@@ -251,6 +251,19 @@ export function createApp(config?: Config) {
   );
   app.use(express.json({ limit: '10mb' }));
 
+  // Some connector UIs get handed the OpenAI base URL (…/v1) and speak MCP to
+  // it. A JSON-RPC 2.0 message POSTed to the bare /v1 root can only mean MCP
+  // (chat bodies carry no `jsonrpc`/`method`), so route it to the MCP server
+  // instead of answering the chat handler's 400.
+  app.use((req, _res, next) => {
+    const bare = req.originalUrl.split('?')[0]!.replace(/\/+$/, '') === '/v1';
+    const b = req.body as { jsonrpc?: unknown; method?: unknown } | undefined;
+    if (req.method === 'POST' && bare && b && b.jsonrpc === '2.0' && typeof b.method === 'string') {
+      req.url = '/mcp';
+    }
+    next();
+  });
+
   // Caller identity (IP + User-Agent) for request analytics, carried in
   // AsyncLocalStorage so logRequest() can read it from any depth.
   app.use(clientContextMiddleware);

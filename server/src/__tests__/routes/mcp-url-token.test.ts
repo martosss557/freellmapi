@@ -69,3 +69,24 @@ describe('headless provisioning env vars', () => {
     }
   });
 });
+
+describe('MCP spoken to the bare /v1 root', () => {
+  it('routes JSON-RPC at POST /v1 to the MCP server', async () => {
+    process.env.ENCRYPTION_KEY = '0'.repeat(64);
+    initDb(':memory:');
+    const a = createApp();
+    setSetting('enable_mcp', '1');
+    const server = a.listen(0, '127.0.0.1');
+    if (!server.listening) await new Promise<void>(r => server.once('listening', () => r()));
+    const { port } = server.address() as { port: number };
+    const res = await fetch(`http://127.0.0.1:${port}/v1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getUnifiedApiKey()}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    const body: any = await res.json();
+    server.close();
+    expect(res.status).toBe(200);
+    expect(body.result.protocolVersion).toBe('2025-06-18');
+  });
+});
