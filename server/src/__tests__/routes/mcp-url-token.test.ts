@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
-import { initDb, setSetting } from '../../db/index.js';
+import { initDb, setSetting, getUnifiedApiKey } from '../../db/index.js';
 import { mintUrlToken } from '../../services/url-tokens.js';
 
 let app: Express;
@@ -45,5 +45,11 @@ describe('MCP via URL token (/mcp/t/:token)', () => {
   it('rejects an unknown token', async () => {
     const r = await post('/mcp/t/bogus', { jsonrpc: '2.0', id: 1, method: 'initialize' });
     expect(r.status).toBe(401);
+  });
+
+  it('accepts the unified key in the path with the full tool set', async () => {
+    const r = await post(`/mcp/t/${getUnifiedApiKey()}`, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    expect(r.status).toBe(200);
+    expect(r.body.result.tools.map((t: any) => t.name)).toContain('clear_cache');
   });
 });

@@ -650,7 +650,16 @@ function isBlockedForUrlToken(req: Request, name: string): boolean {
 
 export const mcpUrlTokenRouter = Router({ mergeParams: true });
 mcpUrlTokenRouter.use((req: Request, res: Response, next: NextFunction) => {
-  if (!validateUrlToken(String(req.params.token ?? ''))) {
+  const supplied = String(req.params.token ?? '');
+  // The unified key itself is also accepted in the path, so a connector can be
+  // set up with a single URL and no dashboard step. It carries full Bearer
+  // privileges (same as the Authorization header), so no tool is hidden.
+  if (timingSafeStringEqual(supplied, getUnifiedApiKey())) {
+    req.headers.authorization = `Bearer ${supplied}`;
+    next();
+    return;
+  }
+  if (!validateUrlToken(supplied)) {
     res.status(401).json(rpcError(null, -32001, 'Invalid or revoked URL token'));
     return;
   }
