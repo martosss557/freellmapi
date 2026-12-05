@@ -12,6 +12,7 @@ import { getCompressionStats } from '../services/compression/stats.js';
 import { getQuotaOutlook } from '../services/quota-outlook.js';
 import { sanitizeProviderErrorMessage } from '../lib/error-redaction.js';
 import { z } from 'zod';
+import { validateUrlToken } from '../services/url-tokens.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // MCP server for the gateway (POST /mcp) — Model Context Protocol over
@@ -603,7 +604,7 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
       return rpcResult(id, {});
     case 'tools/list':
       return rpcResult(id, {
-        tools: Object.entries(TOOLS).map(([name, t]) => ({
+        tools: Object.entries(TOOLS).filter(([name]) => !isBlockedForUrlToken(req, name)).map(([name, t]) => ({
           name,
           title: t.title,
           description: t.description,
@@ -618,7 +619,7 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
       // name:"constructor"/"toString" passed the !tool check and died inside
       // the try as a confusing tool-level error instead of -32602.
       const tool = typeof name === 'string' && Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined;
-      if (!tool) return rpcError(id, -32602, `Unknown tool: ${name}`);
+      if (!tool || isBlockedForUrlToken(req, name)) return rpcError(id, -32602, `Unknown tool: ${name}`);
       try {
         const args = (msg.params?.arguments as Record<string, unknown>) ?? {};
         return rpcResult(id, toolJson(await tool.run(args, req, res)));
@@ -634,6 +635,29 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
       return rpcError(id, -32601, `Method not found: ${msg.method}`);
   }
 }
+
+// Remote-connector UIs (Claude "Add custom connector", ChatGPT) cannot send an
+// Authorization header and probe OAuth otherwise, so /mcp/t/{token} accepts a
+// separately revocable URL token (same tokens as /v1/t/{token}). Like on /v1,
+// such a token buys inference and read-only diagnostics, not console control:
+// state-changing tools are hidden and refused.
+const URL_TOKEN_BLOCKED_TOOLS = new Set(['set_routing_strategy', 'clear_cache']);
+
+function isBlockedForUrlToken(req: Request, name: string): boolean {
+  return Boolean((req as Request & { urlTokenAuthenticated?: boolean }).urlTokenAuthenticated)
+    && URL_TOKEN_BLOCKED_TOOLS.has(name);
+}
+
+export const mcpUrlTokenRouter = Router({ mergeParams: true });
+mcpUrlTokenRouter.use((req: Request, res: Response, next: NextFunction) => {
+  if (!validateUrlToken(String(req.params.token ?? ''))) {
+    res.status(401).json(rpcError(null, -32001, 'Invalid or revoked URL token'));
+    return;
+  }
+  req.headers.authorization = `Bearer ${getUnifiedApiKey()}`;
+  (req as Request & { urlTokenAuthenticated?: boolean }).urlTokenAuthenticated = true;
+  next();
+});
 
 function authenticate(req: Request, res: Response): boolean {
   const token = extractApiToken(req);

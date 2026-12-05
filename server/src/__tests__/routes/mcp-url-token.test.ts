@@ -1,0 +1,49 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import type { Express } from 'express';
+import { createApp } from '../../app.js';
+import { initDb, setSetting } from '../../db/index.js';
+import { mintUrlToken } from '../../services/url-tokens.js';
+
+let app: Express;
+
+async function post(path: string, message: unknown) {
+  const server = app.listen(0, '127.0.0.1');
+  if (!server.listening) await new Promise<void>(r => server.once('listening', () => r()));
+  const { port } = server.address() as { port: number };
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(message),
+  });
+  const body = await res.json().catch(() => null);
+  server.close();
+  return { status: res.status, body };
+}
+
+describe('MCP via URL token (/mcp/t/:token)', () => {
+  beforeAll(() => {
+    process.env.ENCRYPTION_KEY = '0'.repeat(64);
+    initDb(':memory:');
+    app = createApp();
+    setSetting('enable_mcp', '1');
+  });
+
+  it('works headerless with a valid token and hides state-changing tools', async () => {
+    const { token } = mintUrlToken('mcp-test');
+    const init = await post(`/mcp/t/${token}`, { jsonrpc: '2.0', id: 1, method: 'initialize' });
+    expect(init.status).toBe(200);
+    expect(init.body.result.protocolVersion).toBe('2025-06-18');
+    const list = await post(`/mcp/t/${token}`, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    const names = list.body.result.tools.map((t: any) => t.name);
+    expect(names).toContain('ask_freellmapi');
+    expect(names).not.toContain('clear_cache');
+    expect(names).not.toContain('set_routing_strategy');
+    const call = await post(`/mcp/t/${token}`, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'clear_cache', arguments: {} } });
+    expect(call.body.error.code).toBe(-32602);
+  });
+
+  it('rejects an unknown token', async () => {
+    const r = await post('/mcp/t/bogus', { jsonrpc: '2.0', id: 1, method: 'initialize' });
+    expect(r.status).toBe(401);
+  });
+});

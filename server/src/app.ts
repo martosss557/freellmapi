@@ -28,7 +28,7 @@ import { cacheRouter } from './routes/cache.js';
 import { compressionRouter } from './routes/compression.js';
 import { authRouter } from './routes/auth.js';
 import { docsRouter } from './routes/docs.js';
-import { mcpRouter } from './routes/mcp.js';
+import { mcpRouter, mcpUrlTokenRouter } from './routes/mcp.js';
 import { statusRouter, providersRouter } from './routes/status.js';
 import { geminiRouter } from './routes/gemini.js';
 import { ollamaRouter } from './routes/ollama.js';
@@ -384,6 +384,8 @@ export function createApp(config?: Config) {
   // like /v1 — NOT behind the dashboard session gate. Same per-IP limiter as
   // /v1 (its own bucket): both surfaces guard the same unified key, so an
   // unauthenticated brute-force must not get a free throttle-less oracle here.
+  app.use('/mcp/t/:token', createProxyRateLimiter(cfg.proxyRateLimitRpm));
+  app.use('/mcp/t/:token', mcpUrlTokenRouter, mcpRouter);
   app.use('/mcp', createProxyRateLimiter(cfg.proxyRateLimitRpm));
   app.use('/mcp', mcpRouter);
 
